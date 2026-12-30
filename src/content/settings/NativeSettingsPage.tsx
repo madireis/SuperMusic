@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { KeybindControls } from '../../components/KeybindControls';
 import { LanguageSelector } from '../../components/LanguageSelector';
+import { LastFmCard } from '../../components/LastFmCard';
 import { ReviewPromptBanner } from '../../components/ReviewPromptBanner';
 import { SupportLinksCard } from '../../components/SupportLinksCard';
 import { formatSemitones } from '../../lib/audio/pitchShifter';
@@ -1011,6 +1012,8 @@ export function NativeSettingsPage() {
                 </div>
               </div>
             )}
+
+            <LastFmCard overlayStyle />
           </section>
 
           <section className="sm-ytm-section">

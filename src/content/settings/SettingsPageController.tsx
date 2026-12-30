@@ -441,6 +441,83 @@ const PAGE_SHADOW_CSS = /* css */ `
   .sm-ytm-input:focus {
     border-color: var(--sm-accent, #e2e8f0);
   }
+  .sm-ytm-input--full {
+    width: 100%;
+    min-width: 0;
+  }
+  .sm-ytm-lastfm-box {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: var(--sm-surface-1, rgb(255 255 255 / 0.04));
+    border: 1px solid var(--sm-border-subtle, rgb(255 255 255 / 0.1));
+  }
+  .sm-ytm-lastfm-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .sm-ytm-lastfm-inputs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  @media (max-width: 720px) {
+    .sm-ytm-lastfm-inputs {
+      grid-template-columns: 1fr;
+    }
+  }
+  .sm-ytm-lastfm-opts {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sm-ytm-lastfm-opt {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--sm-ink-2, rgb(255 255 255 / 0.8));
+  }
+  .sm-ytm-lastfm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .sm-ytm-lastfm-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--sm-ink-2, rgb(255 255 255 / 0.72));
+    text-decoration: none;
+    margin-left: auto;
+  }
+  .sm-ytm-lastfm-link:hover {
+    color: var(--sm-ink-1, #ffffff);
+    text-decoration: underline;
+  }
+  .sm-ytm-lastfm-note {
+    font-size: 12.5px;
+    color: var(--sm-ink-2, rgb(255 255 255 / 0.78));
+  }
+  .sm-ytm-lastfm-error {
+    font-size: 12.5px;
+    color: #fca5a5;
+  }
+  .sm-ytm-btn--primary {
+    background: var(--sm-pill-selected-bg, #ffffff);
+    color: var(--sm-pill-selected-ink, #09090b);
+    border: none;
+  }
   .sm-ytm-footer-links {
     display: flex;
     flex-wrap: wrap;

@@ -3,6 +3,7 @@ import type {
   EqPresetId,
   ExtractedPalette,
   KeybindSettings,
+  LastFmSettings,
   ListeningStats,
   NowPlayingState,
   PerformanceProfileId,
@@ -14,6 +15,17 @@ import type {
   VibeModeId,
   VisualizerSettings,
 } from './types';
+
+export const DEFAULT_LASTFM_SETTINGS: LastFmSettings = {
+  enabled: false,
+  apiKey: '',
+  apiSecret: '',
+  sessionKey: '',
+  username: '',
+  scrobbleNowPlaying: true,
+  scrobblePercent: 50,
+  minTrackDurationSec: 30,
+};
 
 export const DEFAULT_KEYBINDS: KeybindSettings = {
   enabled: true,
@@ -211,6 +223,7 @@ export const DEFAULT_SETTINGS: SuperMusicSettings = {
       fadeOut: true,
     },
     keybinds: structuredClone(DEFAULT_KEYBINDS),
+    lastFm: structuredClone(DEFAULT_LASTFM_SETTINGS),
   },
 };
 
@@ -454,6 +467,10 @@ export function mergeSettings(
           ...((partial.utilities?.keybinds?.shortcuts as KeybindSettings['shortcuts']) ??
             {}),
         },
+      },
+      lastFm: {
+        ...base.utilities.lastFm,
+        ...(partial.utilities?.lastFm ?? {}),
       },
     },
   };

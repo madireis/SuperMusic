@@ -13,6 +13,7 @@ import { detectHostOs } from '../shared/platform';
 import { sendRuntimeMessage, useSuperMusicStore } from '../shared/store';
 import { KeybindControls } from './KeybindControls';
 import { LanguageSelector } from './LanguageSelector';
+import { LastFmCard } from './LastFmCard';
 import { SupportLinksCard } from './SupportLinksCard';
 import { SettingRow, ToggleSwitch } from './UiPrimitives';
 import { Button, Card, Input } from './ui';
@@ -165,6 +166,8 @@ export function ToolsControls() {
       <SupportLinksCard />
 
       <KeybindControls compact />
+
+      <LastFmCard />
 
       <Card className="space-y-2 p-3">
         <div className="flex items-center justify-between">

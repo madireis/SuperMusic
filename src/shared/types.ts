@@ -261,6 +261,25 @@ export interface PlaylistFolder {
   playlistIds: string[];
 }
 
+export interface LastFmSettings {
+  enabled: boolean;
+  apiKey: string;
+  apiSecret: string;
+  sessionKey: string;
+  username: string;
+  scrobbleNowPlaying: boolean;
+  scrobblePercent: number;
+  minTrackDurationSec: number;
+}
+
+export interface LastFmScrobbleEntry {
+  title: string;
+  artist: string;
+  album: string;
+  durationSec: number;
+  timestamp: number;
+}
+
 export interface UtilitiesSettings {
   desktopNotifications: boolean;
   sleepTimer: SleepTimerState;
@@ -268,6 +287,7 @@ export interface UtilitiesSettings {
   language: LanguageSetting;
   reviewPrompt: ReviewPromptState;
   keybinds: KeybindSettings;
+  lastFm: LastFmSettings;
 }
 
 export interface SuperMusicSettings {
@@ -398,6 +418,23 @@ export type RuntimeMessage =
     }
   | { type: 'PLAYER_COMMAND'; command: PlayerCommand; value?: number }
   | { type: 'CHECK_FOR_UPDATE'; force?: boolean }
+  | { type: 'LASTFM_GET_TOKEN'; apiKey: string; apiSecret: string }
+  | {
+      type: 'LASTFM_COMPLETE_AUTH';
+      apiKey: string;
+      apiSecret: string;
+      token: string;
+    }
+  | {
+      type: 'LASTFM_NOW_PLAYING';
+      title: string;
+      artist: string;
+      album: string;
+      durationSec: number;
+    }
+  | { type: 'LASTFM_SCROBBLE'; entry: LastFmScrobbleEntry }
+  | { type: 'LASTFM_FLUSH_QUEUE' }
+  | { type: 'LASTFM_DISCONNECT' }
   | { type: 'RESET_SETTINGS' };
 
 export interface UpdateInfo {
@@ -424,3 +461,11 @@ export type FetchLyricsResponse =
       lrcRed?: LrcRedFetchPayload | null;
     }
   | { ok: false; error: string };
+
+export type LastFmAuthResponse =
+  | { ok: true; token?: string; authUrl?: string; username?: string }
+  | { ok: false; error: string };
+
+export type LastFmActionResponse =
+  | { ok: true; queued?: boolean; flushed?: number; remaining?: number }
+  | { ok: false; error: string; queued?: boolean };

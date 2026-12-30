@@ -13,6 +13,7 @@ All settings and preferences — including visual theme and skin choices, 10-ban
 SuperMusic makes limited network requests strictly required for its features:
 - **lrc.red (`https://lrc.red`) & LRCLIB (`https://lrclib.net`)**: When you play a track, SuperMusic queries these community lyrics providers with only the public track title, artist name, album name, and track duration to fetch word-synced or line-synced lyrics. No personal user identifiers, browser cookies, or listening history are included.
 - **YouTube Music & Google Image CDNs (`https://music.youtube.com`, `https://i.ytimg.com`, `https://*.googleusercontent.com`)**: Reads public track/artist metadata and fetches album cover artwork in the extension background worker solely to extract color palettes for adaptive themes and generate offline PNG lyric share cards without CORS canvas restrictions.
+- **Last.fm (`https://ws.audioscrobbler.com`, opt-in only)**: Never contacted unless you explicitly enter your own Last.fm API credentials, authorize your account, and enable scrobbling in **Settings → Tools**. When enabled, only the track title, artist name, album name, duration, and playback timestamp are sent to update your Now Playing status and scrobble plays to your Last.fm history. Credentials and any offline retry queue stay strictly in `chrome.storage.local`.
 
 ## Data Sharing & Selling
 SuperMusic does **not** sell, rent, trade, or transfer any user data to third parties, advertisers, or data brokers, and uses no third-party analytics SDKs.
@@ -23,7 +24,7 @@ SuperMusic does **not** sell, rent, trade, or transfer any user data to third pa
 - **`tabs`**: Finds/focuses your YouTube Music tab to deliver playback commands from the Popup or Top Mini-Bar.
 - **`scripting`**: Mounts the optional cross-tab Top Mini-Bar into eligible open HTTP/HTTPS tabs and triggers native navigation when selecting tracks in Cinema View.
 - **`declarativeNetRequest`**: Applies the bundled static `rules/adblock.json` ruleset when the built-in Ad & Promo Blocker toggle is enabled.
-- **Host permissions**: Limited to YouTube Music enhancement, cover artwork CORS-safe color extraction, `lrc.red` and LRCLIB lyrics lookups, and the optional cross-tab Top Mini-Bar (`http://*/*`, `https://*/*`).
+- **Host permissions**: Limited to YouTube Music enhancement, cover artwork CORS-safe color extraction, `lrc.red` and LRCLIB lyrics lookups, opt-in Last.fm scrobbling (`ws.audioscrobbler.com`), and the optional cross-tab Top Mini-Bar (`http://*/*`, `https://*/*`).
 
 ## Contact
 Questions or privacy inquiries: **championabood10@gmail.com**

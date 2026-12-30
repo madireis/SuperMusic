@@ -1,4 +1,14 @@
-import { DEFAULT_NOW_PLAYING, DEFAULT_SETTINGS } from '../shared/defaults';
+import { DEFAULT_NOW_PLAYING, DEFAULT_SETTINGS, mergeSettings } from '../shared/defaults';
+import {
+  LASTFM_API_URL,
+  appendScrobbleQueue,
+  buildAuthUrl,
+  buildSignedParams,
+  formatFormBody,
+  isInvalidSessionError,
+  isRetryableLastFmError,
+  sanitizeLastFmArtist,
+} from '../lib/lastfm/lastfmClient';
 import { cleanTrackTitle } from '../lib/lyrics/lrcParser';
 import {
   type LrcRedSearchHit,
@@ -13,12 +23,18 @@ import {
 } from '../lib/update/versionCheck';
 import { STORAGE_KEYS } from '../shared/store';
 import type {
+  DeepPartial,
   FetchImageResponse,
   FetchLyricsResponse,
+  LastFmActionResponse,
+  LastFmAuthResponse,
+  LastFmScrobbleEntry,
+  LastFmSettings,
   LrcRedFetchPayload,
   NowPlayingState,
   PlayerCommand,
   RuntimeMessage,
+  SuperMusicSettings,
   UpdateInfo,
 } from '../shared/types';
 
@@ -366,13 +382,231 @@ function isYtmTabUrl(url?: string): boolean {
   return Boolean(url && url.startsWith('https://music.youtube.com/'));
 }
 
+let lastFmFlushInFlight = false;
+
+async function readSettingsMerged(): Promise<SuperMusicSettings> {
+  const stored = await chrome.storage.local
+    .get([STORAGE_KEYS.SETTINGS])
+    .catch(() => ({} as Record<string, unknown>));
+  return mergeSettings(
+    DEFAULT_SETTINGS,
+    stored[STORAGE_KEYS.SETTINGS] as DeepPartial<SuperMusicSettings> | undefined
+  );
+}
+
+async function saveLastFmSettings(patch: Partial<LastFmSettings>): Promise<void> {
+  const current = await readSettingsMerged();
+  const next: SuperMusicSettings = {
+    ...current,
+    utilities: {
+      ...current.utilities,
+      lastFm: { ...current.utilities.lastFm, ...patch },
+    },
+  };
+  await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: next });
+}
+
+async function readLastFmQueue(): Promise<LastFmScrobbleEntry[]> {
+  const stored = await chrome.storage.local
+    .get([STORAGE_KEYS.LASTFM_QUEUE])
+    .catch(() => ({} as Record<string, unknown>));
+  const raw = stored[STORAGE_KEYS.LASTFM_QUEUE];
+  return Array.isArray(raw) ? (raw as LastFmScrobbleEntry[]) : [];
+}
+
+async function saveLastFmQueue(queue: LastFmScrobbleEntry[]): Promise<void> {
+  if (queue.length === 0) {
+    await chrome.storage.local.remove([STORAGE_KEYS.LASTFM_QUEUE]).catch(() => {});
+  } else {
+    await chrome.storage.local
+      .set({ [STORAGE_KEYS.LASTFM_QUEUE]: queue })
+      .catch(() => {});
+  }
+}
+
+type LastFmRawResult =
+  | { ok: true; data: Record<string, unknown> }
+  | { ok: false; error: string; errorCode?: number; httpStatus?: number };
+
+async function callLastFmSigned(
+  method: string,
+  extra: Record<string, string>,
+  apiKey: string,
+  apiSecret: string
+): Promise<LastFmRawResult> {
+  try {
+    const signed = buildSignedParams(method, extra, apiKey.trim(), apiSecret.trim());
+    const res = await fetchWithTimeout(
+      LASTFM_API_URL,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          Accept: 'application/json',
+        },
+        body: formatFormBody(signed),
+      },
+      8000
+    );
+
+    const payload = (await res.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
+
+    if (payload && typeof payload.error === 'number') {
+      return {
+        ok: false,
+        error:
+          typeof payload.message === 'string'
+            ? payload.message
+            : `Last.fm error ${payload.error}`,
+        errorCode: payload.error,
+        httpStatus: res.status,
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: `HTTP ${res.status}`,
+        httpStatus: res.status,
+      };
+    }
+
+    return { ok: true, data: payload ?? {} };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Network error',
+    };
+  }
+}
+
+async function sendLastFmScrobbleEntry(
+  entry: LastFmScrobbleEntry,
+  lastFm: LastFmSettings
+): Promise<LastFmRawResult> {
+  const params: Record<string, string> = {
+    sk: lastFm.sessionKey,
+    'artist[0]': sanitizeLastFmArtist(entry.artist),
+    'track[0]': entry.title.trim(),
+    'timestamp[0]': String(Math.floor(entry.timestamp)),
+  };
+  if (entry.album?.trim()) {
+    params['album[0]'] = entry.album.trim();
+  }
+  if (entry.durationSec > 0) {
+    params['duration[0]'] = String(Math.round(entry.durationSec));
+  }
+  return callLastFmSigned(
+    'track.scrobble',
+    params,
+    lastFm.apiKey,
+    lastFm.apiSecret
+  );
+}
+
+async function flushLastFmQueue(): Promise<LastFmActionResponse> {
+  if (lastFmFlushInFlight) {
+    return { ok: true, flushed: 0 };
+  }
+  lastFmFlushInFlight = true;
+  try {
+    const { utilities } = await readSettingsMerged();
+    const lastFm = utilities.lastFm;
+    if (
+      !lastFm.enabled ||
+      !lastFm.sessionKey ||
+      !lastFm.apiKey ||
+      !lastFm.apiSecret
+    ) {
+      const queue = await readLastFmQueue();
+      return { ok: true, flushed: 0, remaining: queue.length };
+    }
+
+    const queue = await readLastFmQueue();
+    if (queue.length === 0) {
+      return { ok: true, flushed: 0, remaining: 0 };
+    }
+
+    const remaining: LastFmScrobbleEntry[] = [];
+    let flushed = 0;
+
+    for (let i = 0; i < queue.length; i++) {
+      const entry = queue[i]!;
+      const res = await sendLastFmScrobbleEntry(entry, lastFm);
+      if (res.ok) {
+        flushed += 1;
+        continue;
+      }
+      if (isInvalidSessionError(res.errorCode)) {
+        await saveLastFmSettings({ enabled: false, sessionKey: '', username: '' });
+        remaining.push(...queue.slice(i));
+        await saveLastFmQueue(remaining);
+        return { ok: false, error: 'Last.fm session expired. Please reconnect.' };
+      }
+      if (isRetryableLastFmError(res.errorCode, res.httpStatus)) {
+        remaining.push(...queue.slice(i));
+        break;
+      }
+      // Drop permanently rejected entries so the queue never deadlocks
+    }
+
+    await saveLastFmQueue(remaining);
+    return { ok: true, flushed, remaining: remaining.length };
+  } finally {
+    lastFmFlushInFlight = false;
+  }
+}
+
+async function handleLastFmScrobble(
+  entry: LastFmScrobbleEntry
+): Promise<LastFmActionResponse> {
+  const { utilities } = await readSettingsMerged();
+  const lastFm = utilities.lastFm;
+  if (
+    !lastFm.enabled ||
+    !lastFm.sessionKey ||
+    !lastFm.apiKey ||
+    !lastFm.apiSecret
+  ) {
+    return { ok: false, error: 'Last.fm is not connected' };
+  }
+
+  const res = await sendLastFmScrobbleEntry(entry, lastFm);
+  if (res.ok) {
+    void flushLastFmQueue();
+    return { ok: true };
+  }
+
+  if (isInvalidSessionError(res.errorCode)) {
+    await saveLastFmSettings({ enabled: false, sessionKey: '', username: '' });
+    const queue = appendScrobbleQueue(await readLastFmQueue(), entry);
+    await saveLastFmQueue(queue);
+    return {
+      ok: false,
+      error: 'Last.fm session expired. Please reconnect.',
+      queued: true,
+    };
+  }
+
+  if (isRetryableLastFmError(res.errorCode, res.httpStatus)) {
+    const queue = appendScrobbleQueue(await readLastFmQueue(), entry);
+    await saveLastFmQueue(queue);
+    return { ok: false, error: res.error, queued: true };
+  }
+
+  return { ok: false, error: res.error };
+}
+
 let updateCheckInFlight: Promise<UpdateInfo | null> | null = null;
 
 async function checkForAppUpdate(force = false): Promise<UpdateInfo | null> {
   if (updateCheckInFlight) return updateCheckInFlight;
 
   const task = (async (): Promise<UpdateInfo | null> => {
-    const currentVersion = chrome.runtime?.getManifest?.()?.version ?? '2.5.3';
+    const currentVersion = chrome.runtime?.getManifest?.()?.version ?? '2.5.4';
     const stored = await chrome.storage.local
       .get([STORAGE_KEYS.UPDATE_INFO])
       .catch(() => ({} as Record<string, unknown>));
@@ -560,6 +794,7 @@ export default defineBackground(() => {
     // Always start a new browser session hidden until YTM actually starts playing
     void syncYtmSessionAndBridge({ resetSession: true });
     void checkForAppUpdate(false);
+    void flushLastFmQueue();
   });
   chrome.tabs.onActivated.addListener(({ tabId }) => {
     void chrome.tabs
@@ -946,6 +1181,184 @@ export default defineBackground(() => {
               sendResponse({ ok });
             }
           );
+          return true;
+        }
+
+        case 'LASTFM_GET_TOKEN': {
+          (async () => {
+            const apiKey = message.apiKey.trim();
+            const apiSecret = message.apiSecret.trim();
+            if (!apiKey || !apiSecret) {
+              sendResponse({
+                ok: false,
+                error: 'Enter both your Last.fm API key and shared secret.',
+              } satisfies LastFmAuthResponse);
+              return;
+            }
+            const res = await callLastFmSigned(
+              'auth.getToken',
+              {},
+              apiKey,
+              apiSecret
+            );
+            if (!res.ok) {
+              sendResponse({ ok: false, error: res.error } satisfies LastFmAuthResponse);
+              return;
+            }
+            const token =
+              typeof res.data.token === 'string' ? res.data.token.trim() : '';
+            if (!token) {
+              sendResponse({
+                ok: false,
+                error: 'Last.fm did not return an auth token.',
+              } satisfies LastFmAuthResponse);
+              return;
+            }
+            const authUrl = buildAuthUrl(apiKey, token);
+            await saveLastFmSettings({ apiKey, apiSecret });
+            try {
+              await chrome.tabs.create({ url: authUrl });
+            } catch {
+              // UI still receives authUrl as fallback
+            }
+            sendResponse({
+              ok: true,
+              token,
+              authUrl,
+            } satisfies LastFmAuthResponse);
+          })();
+          return true;
+        }
+
+        case 'LASTFM_COMPLETE_AUTH': {
+          (async () => {
+            const apiKey = message.apiKey.trim();
+            const apiSecret = message.apiSecret.trim();
+            const token = message.token.trim();
+            if (!apiKey || !apiSecret || !token) {
+              sendResponse({
+                ok: false,
+                error: 'Start connecting first to get an auth token.',
+              } satisfies LastFmAuthResponse);
+              return;
+            }
+            const res = await callLastFmSigned(
+              'auth.getSession',
+              { token },
+              apiKey,
+              apiSecret
+            );
+            if (!res.ok) {
+              sendResponse({ ok: false, error: res.error } satisfies LastFmAuthResponse);
+              return;
+            }
+            const session = res.data.session as
+              | { key?: unknown; name?: unknown }
+              | undefined;
+            const sessionKey =
+              typeof session?.key === 'string' ? session.key.trim() : '';
+            const username =
+              typeof session?.name === 'string' ? session.name.trim() : '';
+            if (!sessionKey) {
+              sendResponse({
+                ok: false,
+                error: 'Approve SuperMusic on Last.fm first, then try again.',
+              } satisfies LastFmAuthResponse);
+              return;
+            }
+            await saveLastFmSettings({
+              enabled: true,
+              apiKey,
+              apiSecret,
+              sessionKey,
+              username,
+            });
+            void flushLastFmQueue();
+            sendResponse({
+              ok: true,
+              username,
+            } satisfies LastFmAuthResponse);
+          })();
+          return true;
+        }
+
+        case 'LASTFM_NOW_PLAYING': {
+          (async () => {
+            const { utilities } = await readSettingsMerged();
+            const lastFm = utilities.lastFm;
+            if (
+              !lastFm.enabled ||
+              !lastFm.scrobbleNowPlaying ||
+              !lastFm.sessionKey ||
+              !lastFm.apiKey ||
+              !lastFm.apiSecret
+            ) {
+              sendResponse({ ok: false, error: 'Last.fm disabled' } satisfies LastFmActionResponse);
+              return;
+            }
+            const params: Record<string, string> = {
+              sk: lastFm.sessionKey,
+              artist: sanitizeLastFmArtist(message.artist),
+              track: message.title.trim(),
+            };
+            if (message.album?.trim()) params.album = message.album.trim();
+            if (message.durationSec > 0) {
+              params.duration = String(Math.round(message.durationSec));
+            }
+            const res = await callLastFmSigned(
+              'track.updateNowPlaying',
+              params,
+              lastFm.apiKey,
+              lastFm.apiSecret
+            );
+            if (!res.ok && isInvalidSessionError(res.errorCode)) {
+              await saveLastFmSettings({
+                enabled: false,
+                sessionKey: '',
+                username: '',
+              });
+            }
+            sendResponse(
+              res.ok
+                ? ({ ok: true } satisfies LastFmActionResponse)
+                : ({ ok: false, error: res.error } satisfies LastFmActionResponse)
+            );
+          })();
+          return true;
+        }
+
+        case 'LASTFM_SCROBBLE': {
+          void handleLastFmScrobble(message.entry).then((res) => {
+            try {
+              sendResponse(res);
+            } catch {
+              // Ignore closed channel
+            }
+          });
+          return true;
+        }
+
+        case 'LASTFM_FLUSH_QUEUE': {
+          void flushLastFmQueue().then((res) => {
+            try {
+              sendResponse(res);
+            } catch {
+              // Ignore closed channel
+            }
+          });
+          return true;
+        }
+
+        case 'LASTFM_DISCONNECT': {
+          (async () => {
+            await saveLastFmSettings({
+              enabled: false,
+              sessionKey: '',
+              username: '',
+            });
+            await saveLastFmQueue([]);
+            sendResponse({ ok: true } satisfies LastFmActionResponse);
+          })();
           return true;
         }
 

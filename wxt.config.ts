@@ -12,7 +12,7 @@ export default defineConfig({
     short_name: 'SuperMusic',
     description: '__MSG_extDesc__',
     default_locale: 'en',
-    version: '2.5.3',
+    version: '2.5.4',
     ...(browser !== 'firefox' ? { minimum_chrome_version: '114' } : {}),
     ...(browser === 'firefox'
       ? {
@@ -49,6 +49,7 @@ export default defineConfig({
       'https://i.ytimg.com/*',
       'https://lrclib.net/*',
       'https://lrc.red/*',
+      'https://ws.audioscrobbler.com/*',
       'http://*/*',
       'https://*/*',
     ],

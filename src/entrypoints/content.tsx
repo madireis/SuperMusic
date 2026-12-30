@@ -13,6 +13,7 @@ import { TrueShuffleController } from '../content/dom/TrueShuffleController';
 import { VideoAmbienceSync } from '../content/dom/VideoAmbienceSync';
 import { YtmNativeEmbeds } from '../content/dom/YtmNativeEmbeds';
 import { executePlayerCommand } from '../content/dom/ytmSelectors';
+import { LastFmScrobbler } from '../content/lastfm/LastFmScrobbler';
 import { LyricsService } from '../content/lyrics/LyricsService';
 import { AudioEngineContext } from '../content/overlay/AudioEngineContext';
 import { OverlayApp } from '../content/overlay/OverlayApp';
@@ -49,6 +50,7 @@ export default defineContentScript({
       ['SleepTimer', new SleepTimerController()],
       ['LyricsService', new LyricsService()],
       ['StatsTracker', new StatsTracker()],
+      ['LastFmScrobbler', new LastFmScrobbler()],
       ['StatsPage', new StatsPageController()],
       ['SettingsPage', new SettingsPageController(audioEngine)],
       ['NativeEmbeds', new YtmNativeEmbeds()],
